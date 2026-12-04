@@ -63,6 +63,10 @@ Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
+def _last_line(node: ast.stmt) -> int:
+    return node.end_lineno or node.lineno
+
+
 def _docstring_lines(node: Definition) -> range:
     """The lines the node's own docstring occupies, if it has one.
 
@@ -72,10 +76,12 @@ def _docstring_lines(node: Definition) -> range:
     """
     first = node.body[0]
     if not isinstance(first, ast.Expr) or not isinstance(first.value, ast.Constant):
-        return range(0)
+        # line numbers start at 1, so range(0) and range(1) both skip nothing
+        return range(0)  # pragma: no mutate
     if not isinstance(first.value.value, str):
-        return range(0)
-    return range(first.lineno, (first.end_lineno or first.lineno) + 1)
+        # line numbers start at 1, so range(0) and range(1) both skip nothing
+        return range(0)  # pragma: no mutate
+    return range(first.lineno, _last_line(first) + 1)
 
 
 def _span(node: Definition, lines: list[str]) -> int:
@@ -86,7 +92,7 @@ def _span(node: Definition, lines: list[str]) -> int:
     docstring would be telling you to document less, which is the wrong lesson.
     """
     start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-    end = node.end_lineno if node.end_lineno is not None else node.lineno
+    end = _last_line(node)
     skip = _docstring_lines(node)
     return sum(1 for n in range(start, end + 1) if n not in skip and lines[n - 1].strip())
 
@@ -131,7 +137,7 @@ def _syntax_finding(exc: SyntaxError, path: Path) -> Finding:
 def check_source(source: str, path: Path, limits: Limits) -> list[Finding]:
     """Findings for one piece of source, in the order they appear in the file."""
     try:
-        tree = ast.parse(source, filename=str(path))
+        tree = ast.parse(source)
     except SyntaxError as exc:
         return [_syntax_finding(exc, path)]
 

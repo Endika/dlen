@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from dlen.cli import main
+from dlen.cli import FORMATTERS, build_parser, main
+from dlen.core import Code, Finding, Level
 
 
 @pytest.fixture
@@ -76,6 +77,12 @@ def test_the_class_threshold_can_be_lowered(
     assert "DL002" in capsys.readouterr().out
 
 
+TWO_FINDINGS = [
+    Finding(Path("a.py"), 3, 5, Code.FUNCTION_TOO_LONG, Level.ERROR, "too long"),
+    Finding(Path("b.py"), 7, 1, Code.CLASS_TOO_LONG, Level.WARNING, "also long"),
+]
+
+
 class TestOutputFormats:
     def test_github_format_annotates_the_diff(
         self, long_function: Path, capsys: pytest.CaptureFixture[str]
@@ -83,8 +90,10 @@ class TestOutputFormats:
         main([str(long_function), "--output-format", "github"])
 
         out = capsys.readouterr().out
-        assert out.startswith("::error file=")
-        assert "title=DL001::" in out
+        assert out == (
+            f"::error file={long_function},line=1,col=1,title=DL001::"
+            "function 'long_one' is 51 lines (max 40)\n"
+        )
 
     def test_github_format_marks_a_warning_as_a_warning(
         self, middling_function: Path, capsys: pytest.CaptureFixture[str]
@@ -92,6 +101,31 @@ class TestOutputFormats:
         main([str(middling_function), "--output-format", "github"])
 
         assert capsys.readouterr().out.startswith("::warning file=")
+
+    def test_full_format_is_one_line_per_finding(self) -> None:
+        assert FORMATTERS["full"](TWO_FINDINGS) == (
+            "a.py:3:5: DL001 too long\nb.py:7:1: DL002 also long"
+        )
+
+    def test_github_format_is_one_command_per_finding(self) -> None:
+        assert FORMATTERS["github"](TWO_FINDINGS) == (
+            "::error file=a.py,line=3,col=5,title=DL001::too long\n"
+            "::warning file=b.py,line=7,col=1,title=DL002::also long"
+        )
+
+    def test_json_format_indents_by_two(self) -> None:
+        assert FORMATTERS["json"](TWO_FINDINGS[:1]) == (
+            "[\n"
+            "  {\n"
+            '    "path": "a.py",\n'
+            '    "line": 3,\n'
+            '    "column": 5,\n'
+            '    "code": "DL001",\n'
+            '    "level": "error",\n'
+            '    "message": "too long"\n'
+            "  }\n"
+            "]"
+        )
 
     def test_json_format_is_machine_readable(
         self, long_function: Path, capsys: pytest.CaptureFixture[str]
@@ -132,3 +166,37 @@ def test_no_paths_is_rejected_by_the_parser() -> None:
         main([])
 
     assert exit_info.value.code == 2
+
+
+class TestParser:
+    def test_the_defaults_are_the_documented_limits(self) -> None:
+        args = build_parser().parse_args(["x.py"])
+
+        assert (args.warn_function, args.max_function, args.max_class) == (25, 40, 500)
+        assert args.output_format == "full"
+        assert args.paths == [Path("x.py")]
+
+    def test_each_limit_flag_sets_its_own_threshold(self) -> None:
+        args = build_parser().parse_args(
+            ["x.py", "--warn-function", "1", "--max-function", "2", "--max-class", "3"]
+        )
+
+        assert (args.warn_function, args.max_function, args.max_class) == (1, 2, 3)
+
+    def test_the_help_describes_every_option(self) -> None:
+        raw_help = build_parser().format_help()
+        help_text = " ".join(raw_help.split())
+
+        assert help_text.startswith("usage: dlen [-h] [--warn-function N]")
+        assert "\n\nCheck how long your functions and classes are.\n\n" in raw_help
+        assert "PATH files or directories" in help_text
+        assert "--warn-function N warn above N lines (default: 25)" in help_text
+        assert "--max-function N fail above N lines (default: 40)" in help_text
+        assert "--max-class N fail above N lines (default: 500)" in help_text
+        assert "--output-format FORMAT" in help_text
+
+    def test_an_unknown_output_format_is_rejected(self) -> None:
+        with pytest.raises(SystemExit) as exit_info:
+            build_parser().parse_args(["x.py", "--output-format", "xml"])
+
+        assert exit_info.value.code == 2

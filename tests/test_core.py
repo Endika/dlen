@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dlen.core import Code, Level, Limits, check_file, check_paths, check_source
+from dlen.core import Code, Finding, Level, Limits, check_file, check_paths, check_source
 
 HERE = Path("sample.py")
 
@@ -222,3 +222,94 @@ class TestWhatDoesNotCountAsLength:
         (finding,) = check_source(odd, HERE, Limits())
 
         assert finding.level is Level.ERROR
+
+
+def measured(source: str) -> int:
+    (finding,) = check_source(source, HERE, Limits(warn_function=0, max_function=0))
+    return int(finding.message.split(" lines")[0].rsplit(" ", 1)[1])
+
+
+@pytest.mark.parametrize(
+    ("source", "length"),
+    [
+        ("def f():\n    return 1\n", 2),
+        ('def f():\n    """One line."""\n    return 1\n', 2),
+        ('def f():\n    """Two\n    lines."""\n    return 1\n', 2),
+        ('def f():\n    """Three\n    more\n    lines."""\n    a = 1\n    return a\n', 3),
+        ("def f():\n    a = 1\n\n    return a\n", 3),
+        ("def f():\n\n    a = 1\n    return a\n\n\n", 3),
+        ("@d\ndef f():\n    return 1\n", 3),
+        ("def f():\n    a = (1,\n         2)\n    return a\n", 4),
+    ],
+)
+def test_the_length_counts_exactly_the_lines_you_read(source: str, length: int) -> None:
+    assert measured(source) == length
+
+
+@pytest.mark.parametrize(
+    ("length", "level"),
+    [(12, None), (13, Level.WARNING), (20, Level.WARNING), (21, Level.ERROR)],
+)
+def test_function_limits_are_inclusive(length: int, level: Level | None) -> None:
+    findings = check_source(f"def f():\n{body(length - 1)}", HERE, STRICT)
+
+    assert [f.level for f in findings] == ([] if level is None else [level])
+
+
+@pytest.mark.parametrize(("length", "reported"), [(500, False), (501, True)])
+def test_the_class_limit_is_inclusive(length: int, reported: bool) -> None:
+    findings = check_source(f"class Big:\n{body(length - 1)}", HERE, STRICT)
+
+    assert [f.code for f in findings] == ([Code.CLASS_TOO_LONG] if reported else [])
+
+
+def test_a_class_finding_carries_its_path() -> None:
+    (finding,) = check_source(f"class Big:\n{body(10)}", Path("big.py"), Limits(max_class=3))
+
+    assert finding.path == Path("big.py")
+
+
+def test_a_syntax_error_is_reported_where_it_happens() -> None:
+    (finding,) = check_source("x = 1\ndef broken(:\n", Path("bad.py"), STRICT)
+
+    assert finding == Finding(
+        Path("bad.py"), 2, 12, Code.SYNTAX_ERROR, Level.ERROR, "cannot parse: invalid syntax"
+    )
+
+
+def test_a_syntax_error_without_a_position_points_at_the_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_source: str) -> None:
+        raise SyntaxError("no position")
+
+    monkeypatch.setattr("ast.parse", refuse)
+
+    (finding,) = check_source("anything", Path("odd.py"), STRICT)
+
+    assert finding == Finding(
+        Path("odd.py"), 1, 1, Code.SYNTAX_ERROR, Level.ERROR, "cannot parse: no position"
+    )
+
+
+def test_an_unreadable_file_is_reported_at_its_start(tmp_path: Path) -> None:
+    path = tmp_path / "missing.py"
+
+    (finding,) = check_file(path, STRICT)
+
+    assert (finding.path, finding.line, finding.column) == (path, 1, 1)
+
+
+def test_files_are_read_as_utf_8_whatever_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "accents.py"
+    path.write_text("x = 'ñ'\n", encoding="utf-8")
+
+    def utf_8_only(self: Path, encoding: str) -> str:
+        assert encoding == "utf-8"
+        return self.read_bytes().decode(encoding)
+
+    monkeypatch.setattr(Path, "read_text", utf_8_only)
+
+    assert check_file(path, STRICT) == []
