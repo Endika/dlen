@@ -95,4 +95,5 @@ addopts = "-q --strict-markers --strict-config"
 source = ["dlen"]
 
 [tool.coverage.report]
+fail_under = 99
 exclude_also = ["if __name__ == .__main__.:"]
