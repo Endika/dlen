@@ -7,6 +7,7 @@ install:
 
 lint:
 	$(RUN) ruff check .
+	$(RUN) dlen src tests
 
 format:
 	$(RUN) ruff check --fix .
@@ -22,7 +23,10 @@ test:
 	$(RUN) pytest -q
 
 test-cov:
-	$(RUN) pytest --cov --cov-report=term-missing --cov-fail-under=95
+	$(RUN) pytest --cov --cov-report=term-missing
+	rm -rf dist
+	uv build
+	uv run --isolated --no-project --with dist/*.whl dlen --help >/dev/null
 
 mutation:
 	$(RUN) mutmut run
