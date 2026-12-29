@@ -66,6 +66,15 @@ def test_two_runs_do_not_contaminate_each_other() -> None:
 
 
 class TestFiles:
+    def test_a_utf_8_bom_does_not_hide_a_long_function(self, tmp_path: Path) -> None:
+        path = tmp_path / "bom.py"
+        path.write_text(f"def long_one():\n{body(30)}", encoding="utf-8-sig")
+
+        (finding,) = check_file(path, STRICT)
+
+        assert finding.code is Code.FUNCTION_TOO_LONG
+        assert finding.line == 1
+
     def test_an_unreadable_file_is_a_finding(self, tmp_path: Path) -> None:
         (finding,) = check_file(tmp_path / "missing.py", STRICT)
 
@@ -194,7 +203,7 @@ def test_files_are_read_as_utf_8_whatever_the_locale(
     path.write_text("x = 'ñ'\n", encoding="utf-8")
 
     def utf_8_only(self: Path, encoding: str) -> str:
-        assert encoding == "utf-8"
+        assert encoding == "utf-8-sig"
         return self.read_bytes().decode(encoding)
 
     monkeypatch.setattr(Path, "read_text", utf_8_only)
