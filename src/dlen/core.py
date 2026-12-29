@@ -159,7 +159,7 @@ def check_source(source: str, path: Path, limits: Limits) -> list[Finding]:
 def check_file(path: Path, limits: Limits) -> list[Finding]:
     """Findings for one file. An unreadable file is a finding, not a crash."""
     try:
-        source = path.read_text(encoding="utf-8")
+        source = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         return [Finding(path, 1, 1, Code.SYNTAX_ERROR, Level.ERROR, f"cannot read: {exc}")]
     return check_source(source, path, limits)
