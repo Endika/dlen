@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/Endika/dlen/compare/v0.3.2...v0.3.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* read Python files with a UTF-8 BOM ([561a641](https://github.com/Endika/dlen/commit/561a6411f0a3f113ba4959bf921c8002eee47a68))
+
 ## [0.3.2](https://github.com/Endika/dlen/compare/v0.3.1...v0.3.2) (2026-09-27)
 
 
